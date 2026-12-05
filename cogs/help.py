@@ -43,7 +43,8 @@ class CustomHelpCommand(commands.HelpCommand):
         for cog in cogs:
             cog, description, command_list = cog
             description = f"{description or 'No Description'} \n {''.join([f'`{command.qualified_name}` ' for command in command_list])}"
-            embed.add_field(name=cog.qualified_name, value=description, inline=False)
+            name = cog.qualified_name if cog is not None else "No Category"
+            embed.add_field(name=name, value=description, inline=False)
             counter += 1
 
         return embed
