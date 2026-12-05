@@ -1,8 +1,11 @@
 import itertools
+import math
 
 import discord
 from discord.ext import commands
 from helpers import pagination
+
+CATEGORIES_PER_PAGE = 6
 
 
 class CustomHelpCommand(commands.HelpCommand):
@@ -69,12 +72,15 @@ class CustomHelpCommand(commands.HelpCommand):
             description = (cog and cog.description) if (cog and cog.description) is not None else None
             pages.append((cog, description, commands))
 
+        num_pages = max(1, math.ceil(len(pages) / CATEGORIES_PER_PAGE))
+
         async def get_page(pidx):
-            cogs = pages[min(len(pages) - 1, pidx * 6) : min(len(pages) - 1, pidx * 6 + 6)]
+            start = pidx * CATEGORIES_PER_PAGE
+            cogs = pages[start : start + CATEGORIES_PER_PAGE]
 
             embed = self.make_default_embed(
                 cogs,
-                title=f"Command Categories (Page {pidx+1}/{len(pages)//6+1})",
+                title=f"Command Categories (Page {pidx+1}/{num_pages})",
                 description=(
                     f"Use `{self.context.clean_prefix}help <command>` for more info on a command.\n"
                     f"Use `{self.context.clean_prefix}help <category>` for more info on a category."
@@ -85,7 +91,7 @@ class CustomHelpCommand(commands.HelpCommand):
 
             return embed
 
-        paginator = pagination.Paginator(get_page, num_pages=len(pages) // 6 + 1)
+        paginator = pagination.Paginator(get_page, num_pages=num_pages)
         await paginator.start(ctx)
 
     async def send_cog_help(self, cog):
