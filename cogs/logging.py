@@ -17,7 +17,7 @@ import config
 from helpers import checks, constants
 from helpers.context import GuiduckContext
 from helpers.converters import FetchChannelOrThreadConverter, UsersConverter
-from helpers.pagination import PageNavigation
+from helpers.pagination import NO_PINGS, PageNavigation, edit_layout
 from helpers.utils import start_resilient_loop
 
 
@@ -173,17 +173,13 @@ class LogsView(discord.ui.LayoutView):
             await self.load(0)
         else:
             self.build()
-        self.message = await self.ctx.reply(view=self, mention_author=False, **kwargs)
+        self.message = await self.ctx.reply(view=self, mention_author=False, allowed_mentions=NO_PINGS, **kwargs)
 
     async def show_page(self, interaction: discord.Interaction, page: int):
         if page == self.page or page < 0:
             return await interaction.response.defer()
         await self.load(page)
-        try:
-            await interaction.response.edit_message(view=self)
-        except (discord.NotFound, discord.InteractionResponded):
-            if self.message:
-                await self.message.edit(view=self)
+        await edit_layout(self, interaction)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.ctx.author.id:
@@ -196,7 +192,7 @@ class LogsView(discord.ui.LayoutView):
             for button in self.nav.children:
                 button.disabled = True
             try:
-                await self.message.edit(view=self)
+                await edit_layout(self)
             except discord.HTTPException:
                 pass
 
@@ -528,7 +524,7 @@ class Logging(commands.Cog):
 
         if flags.no_embed:
             view = LogsView(ctx, header=header, url=url)
-            return await view.start(ephemeral=flags.ephemeral, allowed_mentions=discord.AllowedMentions.none())
+            return await view.start(ephemeral=flags.ephemeral)
 
         filt = {"channel_id": channel.id}
         if params.get("user"):
@@ -568,7 +564,7 @@ class Logging(commands.Cog):
             return [render(m, [(k, truncate(v, cap)) for k, v in vs]) for m, vs in entries]
 
         view = LogsView(ctx, header=header, url=url, get_page=get_page)
-        await view.start(ephemeral=flags.ephemeral, allowed_mentions=discord.AllowedMentions.none())
+        await view.start(ephemeral=flags.ephemeral)
 
     @logs.command(name="sync-cache")
     @commands.guild_only()

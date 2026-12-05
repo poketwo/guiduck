@@ -16,7 +16,7 @@ from pymongo import ReturnDocument
 from discord.ui import button
 
 from helpers import checks, constants, time
-from helpers.pagination import EmbedListPageSource, PageNavigation
+from helpers.pagination import NO_PINGS, EmbedListPageSource, PageNavigation, edit_layout
 from helpers.utils import (
     FakeUser,
     FetchUserConverter,
@@ -768,24 +768,19 @@ class HistoryView(discord.ui.LayoutView):
         await self.load(0)
         if self.count == 0 and not self.regex:
             return await self.ctx.send("No punishment history found.", ephemeral=self.ephemeral)
-        self.message = await self.ctx.reply(view=self, mention_author=False, ephemeral=self.ephemeral)
-
-    async def edit(self, interaction):
-        try:
-            await interaction.response.edit_message(view=self)
-        except (discord.NotFound, discord.InteractionResponded):
-            if self.message:
-                await self.message.edit(view=self)
+        self.message = await self.ctx.reply(
+            view=self, mention_author=False, ephemeral=self.ephemeral, allowed_mentions=NO_PINGS
+        )
 
     async def show_page(self, interaction, page):
         if page == self.page or page < 0:
             return await interaction.response.defer()
         await self.load(page)
-        await self.edit(interaction)
+        await edit_layout(self, interaction)
 
     async def refresh(self, interaction):
         await self.load(self.page)
-        await self.edit(interaction)
+        await edit_layout(self, interaction)
 
     async def search(self, interaction, regex):
         if regex:
@@ -795,7 +790,7 @@ class HistoryView(discord.ui.LayoutView):
                 return await interaction.response.send_message(str(e), ephemeral=True)
         self.regex = regex
         await self.load(0)
-        await self.edit(interaction)
+        await edit_layout(self, interaction)
 
     async def interaction_check(self, interaction):
         if interaction.user.id != self.ctx.author.id:
@@ -809,7 +804,7 @@ class HistoryView(discord.ui.LayoutView):
         for item in [*self.nav.children, *self.tools.children]:
             item.disabled = True
         with suppress(discord.HTTPException):
-            await self.message.edit(view=self)
+            await edit_layout(self)
 
 
 class Moderation(commands.Cog):

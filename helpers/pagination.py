@@ -5,6 +5,8 @@ import discord
 from discord.ext import commands, menus
 from discord.utils import maybe_coroutine
 
+NO_PINGS = discord.AllowedMentions.none()
+
 
 class AsyncEmbedCodeBlockTablePageSource(menus.AsyncIteratorPageSource):
     def __init__(
@@ -353,6 +355,19 @@ class Paginator(discord.ui.View):
                 await interaction.response.send_message("You can't use this!", ephemeral=True)
                 return False
         return True
+
+
+async def edit_layout(view: discord.ui.LayoutView, interaction: Optional[discord.Interaction] = None):
+    """Edits a LayoutView's message, through the interaction if it can. Edits must pass no pings too, or Discord
+    turns the mentions in the layout into pings again."""
+
+    if interaction is not None:
+        try:
+            return await interaction.response.edit_message(view=view, allowed_mentions=NO_PINGS)
+        except (discord.NotFound, discord.InteractionResponded):
+            pass
+    if view.message:
+        await view.message.edit(view=view, allowed_mentions=NO_PINGS)
 
 
 class PageNavigation(discord.ui.ActionRow):

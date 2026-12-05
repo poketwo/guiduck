@@ -8,7 +8,7 @@ import discord
 from discord.ext import commands, tasks
 
 from helpers import checks
-from helpers.pagination import PageNavigation
+from helpers.pagination import NO_PINGS, PageNavigation, edit_layout
 from helpers.utils import FetchUserConverter, start_resilient_loop
 
 RECONCILE_INTERVAL_MINUTES = 10
@@ -108,18 +108,14 @@ class SuspensionOverviewView(discord.ui.LayoutView):
         self.add_item(container)
 
     async def start(self):
-        self.message = await self.ctx.reply(view=self, allowed_mentions=discord.AllowedMentions.none())
+        self.message = await self.ctx.reply(view=self, allowed_mentions=NO_PINGS)
 
     async def show_page(self, interaction, page):
         if page == self.page or not 0 <= page < self.num_pages:
             return await interaction.response.defer()
         self.page = page
         self.build()
-        try:
-            await interaction.response.edit_message(view=self)
-        except (discord.NotFound, discord.InteractionResponded):
-            if self.message:
-                await self.message.edit(view=self)
+        await edit_layout(self, interaction)
 
     async def interaction_check(self, interaction):
         if interaction.user.id != self.ctx.author.id:
@@ -133,7 +129,7 @@ class SuspensionOverviewView(discord.ui.LayoutView):
         for item in self.nav.children:
             item.disabled = True
         with suppress(discord.HTTPException):
-            await self.message.edit(view=self)
+            await edit_layout(self)
 
 
 class Suspensions(commands.Cog):
