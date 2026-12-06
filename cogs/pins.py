@@ -59,25 +59,52 @@ class TimedPin:
         return self.expires_at - self.created_at
 
 
+MISSING_PIN_PERMISSION = "You must have the Pin Messages permission to use this."
+
+
+def has_pin_permission(channel, member) -> bool:
+    """Whether the member has pin permission in the channel or owns it as a thread."""
+
+    perms = channel.permissions_for(member)
+
+    # Users with manage_messages can always pin
+    if perms.manage_messages:
+        return True
+
+    # Check PIN_MESSAGES (1 << 51) via raw value since our discord.py fork doesn't have it yet
+    if perms.value & PIN_MESSAGES_BIT:
+        return True
+
+    # Thread owner can pin in their own thread
+    return isinstance(channel, discord.Thread) and channel.owner_id == member.id
+
+
+async def can_read_history(channel, member) -> bool:
+    """Whether the member can read the channel's message history, including private thread membership."""
+
+    perms = channel.permissions_for(member)
+    if not (perms.read_messages and perms.read_message_history):
+        return False
+
+    if not isinstance(channel, discord.Thread) or not channel.is_private():
+        return True
+    if perms.manage_threads or channel.owner_id == member.id:
+        return True
+
+    try:
+        await channel.fetch_member(member.id)
+    except discord.NotFound:
+        return False
+    return True
+
+
 def can_pin():
     """Check that the user has pin permission or is the thread owner."""
 
     async def predicate(ctx):
-        perms = ctx.channel.permissions_for(ctx.author)
-
-        # Users with manage_messages can always pin
-        if perms.manage_messages:
+        if has_pin_permission(ctx.channel, ctx.author):
             return True
-
-        # Check PIN_MESSAGES (1 << 51) via raw value since our discord.py fork doesn't have it yet
-        if perms.value & PIN_MESSAGES_BIT:
-            return True
-
-        # Thread owner can pin in their own thread
-        if isinstance(ctx.channel, discord.Thread) and ctx.channel.owner_id == ctx.author.id:
-            return True
-
-        raise commands.CheckFailure("You must have the Pin Messages permission to use this.")
+        raise commands.CheckFailure(MISSING_PIN_PERMISSION)
 
     return commands.check(predicate)
 
@@ -179,6 +206,13 @@ class Pins(commands.Cog):
 
         target, duration = await self.parse_message_and_duration(ctx, args)
 
+        if target.guild != ctx.guild:
+            return await ctx.send("That message isn't in this server.", ephemeral=True)
+        if not await can_read_history(target.channel, ctx.author):
+            return await ctx.send("You can't view that channel.", ephemeral=True)
+        if not has_pin_permission(target.channel, ctx.author):
+            return await ctx.send(MISSING_PIN_PERMISSION, ephemeral=True)
+
         if target.pinned:
             # Unpin the message (toggle off)
             await target.unpin(reason=f"Unpinned by {ctx.author} (ID: {ctx.author.id})")
@@ -190,7 +224,7 @@ class Pins(commands.Cog):
 
             # Resolve any timed pin for this message
             await self.bot.mongo.db.timed_pin.update_many(
-                {"message_id": target.id, "channel_id": ctx.channel.id, "resolved": False},
+                {"message_id": target.id, "channel_id": target.channel.id, "resolved": False},
                 {"$set": {"resolved": True}},
             )
 
@@ -212,7 +246,7 @@ class Pins(commands.Cog):
             timed_pin = TimedPin(
                 user_id=ctx.author.id,
                 guild_id=ctx.guild.id,
-                channel_id=ctx.channel.id,
+                channel_id=target.channel.id,
                 message_id=target.id,
                 created_at=ctx.message.created_at,
                 expires_at=duration.dt,
@@ -291,6 +325,10 @@ class Pins(commands.Cog):
             message = pinned[target - 1]
         else:
             message = target
+            if message.guild != ctx.guild:
+                return await ctx.send("That message isn't in this server.", ephemeral=True)
+            if not await can_read_history(message.channel, ctx.author):
+                return await ctx.send("You can't view that channel.", ephemeral=True)
             if not message.pinned:
                 return await ctx.send("That message is not pinned.")
 
