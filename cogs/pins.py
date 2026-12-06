@@ -79,6 +79,25 @@ def has_pin_permission(channel, member) -> bool:
     return isinstance(channel, discord.Thread) and channel.owner_id == member.id
 
 
+async def can_read_history(channel, member) -> bool:
+    """Whether the member can read the channel's message history, including private thread membership."""
+
+    perms = channel.permissions_for(member)
+    if not (perms.read_messages and perms.read_message_history):
+        return False
+
+    if not isinstance(channel, discord.Thread) or not channel.is_private():
+        return True
+    if perms.manage_threads or channel.owner_id == member.id:
+        return True
+
+    try:
+        await channel.fetch_member(member.id)
+    except discord.NotFound:
+        return False
+    return True
+
+
 def can_pin():
     """Check that the user has pin permission or is the thread owner."""
 
@@ -189,6 +208,8 @@ class Pins(commands.Cog):
 
         if target.guild != ctx.guild:
             return await ctx.send("That message isn't in this server.", ephemeral=True)
+        if not await can_read_history(target.channel, ctx.author):
+            return await ctx.send("You can't view that channel.", ephemeral=True)
         if not has_pin_permission(target.channel, ctx.author):
             return await ctx.send(MISSING_PIN_PERMISSION, ephemeral=True)
 
@@ -306,7 +327,7 @@ class Pins(commands.Cog):
             message = target
             if message.guild != ctx.guild:
                 return await ctx.send("That message isn't in this server.", ephemeral=True)
-            if not message.channel.permissions_for(ctx.author).read_messages:
+            if not await can_read_history(message.channel, ctx.author):
                 return await ctx.send("You can't view that channel.", ephemeral=True)
             if not message.pinned:
                 return await ctx.send("That message is not pinned.")
