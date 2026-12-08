@@ -18,16 +18,19 @@ from helpers import checks, constants
 from helpers.context import GuiduckContext
 from helpers.converters import FetchChannelOrThreadConverter, UsersConverter
 from helpers.pagination import NO_PINGS, PageNavigation, edit_layout
+from helpers.time import parse_discord_timestamp
 from helpers.utils import start_resilient_loop
 
 
 class LogFlagConverter(commands.Converter):
     """
     Converter for logs command flags that support message IDs for filtration
-    This accepts message link, message ID, "channel ID-message ID" or a date/time string.
+    This accepts message link, message ID, "channel ID-message ID", a Discord timestamp or a date/time string.
     """
 
     async def convert(self, ctx: GuiduckContext, arg: str) -> discord.PartialMessage | int | datetime:
+        if (dt := parse_discord_timestamp(arg)) is not None:
+            return dt
         try:
             message = await commands.PartialMessageConverter().convert(ctx, arg)
             return message
@@ -459,7 +462,8 @@ class Logging(commands.Cog):
         > - Message Link
         > - Message ID (current channel)
         > - "ChannelID-MessageID" (retrieved by shift-clicking on “Copy ID”)
-        > - Date/time string (e.g. `12/31 16:40`, `friday`, `yesterday`)
+        > - Discord timestamp (e.g. `<t:1765200000:F>`)
+        > - Date/time string in UTC (e.g. `12/31 16:40`, `friday`, `yesterday`)
         - `after`: Filter logs after a specific message/time. Same inputs as `before`.
         - `limit`: Limit how many logs to show (50 by default)
         - `deleted`: Whether to show deleted messages only

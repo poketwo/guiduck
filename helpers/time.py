@@ -19,6 +19,20 @@ units = pdt.pdtLocales["en_US"].units
 units["minutes"].append("mins")
 units["seconds"].append("secs")
 
+# A Discord timestamp like <t:1765200000> or <t:1765200000:F>
+DISCORD_TIMESTAMP = re.compile(r"<t:(-?[0-9]+)(?::[tTdDfFsSR])?>")
+
+
+def timestamp_dt(match: re.Match) -> datetime:
+    return datetime.fromtimestamp(int(match.group(1)), tz=timezone.utc)
+
+
+def parse_discord_timestamp(argument: str) -> datetime | None:
+    """The moment in a Discord timestamp that makes up the whole argument, or None if it isn't one."""
+
+    match = DISCORD_TIMESTAMP.fullmatch(argument.strip())
+    return timestamp_dt(match) if match else None
+
 
 class ShortTime:
     compiled = re.compile(
@@ -34,6 +48,12 @@ class ShortTime:
     )
 
     def __init__(self, argument, *, now=None):
+        if (dt := parse_discord_timestamp(argument)) is not None:
+            if dt < (now or datetime.now(timezone.utc)):
+                raise commands.BadArgument("this time is in the past")
+            self.dt = dt
+            return
+
         match = self.compiled.fullmatch(argument)
         if match is None or not match.group(0):
             raise commands.BadArgument("invalid time provided")
@@ -54,6 +74,11 @@ class HumanTime:
         now = now or datetime.now(timezone.utc)
         if now.tzinfo is None:
             now = now.replace(tzinfo=timezone.utc)
+
+        if (dt := parse_discord_timestamp(argument)) is not None:
+            self.dt = dt
+            self._past = dt < now
+            return
 
         dt, status = self.calendar.parseDT(argument, sourceTime=now)
         if dt.tzinfo is None:
@@ -145,6 +170,11 @@ class UserFriendlyTime(commands.Converter):
                 remaining = argument[match.end() :].strip()
                 result.dt = now + relativedelta(**data)
                 return await result.check_constraints(ctx, now, remaining)
+
+            match = DISCORD_TIMESTAMP.match(argument)
+            if match is not None:
+                result.dt = timestamp_dt(match)
+                return await result.check_constraints(ctx, now, argument[match.end() :].strip())
 
             # apparently nlp does not like "from now"
             # it likes "from x" in other cases though so let me handle the 'now' case

@@ -514,7 +514,8 @@ class DeleteDuration(commands.Converter):
         if argument.lower() in ("n", "no", "false"):
             return cls(0)
         result = await time.Time.convert(ctx, argument)
-        delta = result.dt - ctx.message.created_at
+        # A duration counts ahead of now, a moment like a timestamp is usually in the past
+        delta = abs(result.dt - ctx.message.created_at)
         seconds = min(max(int(delta.total_seconds()), 0), MAX_DELETE_MESSAGE_SECONDS)
         return cls(seconds)
 
@@ -1211,6 +1212,9 @@ class Moderation(commands.Cog):
         try:
             reason = await ModerationUserFriendlyTime().convert(ctx, time_and_reason)
         except commands.BadArgument:
+            # A timestamp is never part of the reason, so a bad one shouldn't make the punishment permanent
+            if time_and_reason.lstrip(' "').startswith("<t:"):
+                raise
             return None, time_and_reason
         else:
             return reason.dt, reason.arg
