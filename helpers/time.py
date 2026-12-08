@@ -48,6 +48,12 @@ class ShortTime:
     )
 
     def __init__(self, argument, *, now=None):
+        if (dt := parse_discord_timestamp(argument)) is not None:
+            if dt < (now or datetime.now(timezone.utc)):
+                raise commands.BadArgument("this time is in the past")
+            self.dt = dt
+            return
+
         match = self.compiled.fullmatch(argument)
         if match is None or not match.group(0):
             raise commands.BadArgument("invalid time provided")
