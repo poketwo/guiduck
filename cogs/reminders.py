@@ -83,7 +83,7 @@ class Reminders(commands.Cog):
         • next thursday do something
         • tomorrow unmute someone
 
-        Times are parsed as UTC.
+        Times are parsed as UTC, or give a Discord timestamp like `<t:1765200000>`.
         """
 
         reminder = Reminder(
