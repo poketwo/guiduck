@@ -1213,7 +1213,7 @@ class Moderation(commands.Cog):
             reason = await ModerationUserFriendlyTime().convert(ctx, time_and_reason)
         except commands.BadArgument:
             # A timestamp is never part of the reason, so a bad one shouldn't make the punishment permanent
-            if time.DISCORD_TIMESTAMP.match(time_and_reason):
+            if time_and_reason.lstrip(' "').startswith("<t:"):
                 raise
             return None, time_and_reason
         else:
