@@ -98,6 +98,7 @@ class Reputation(commands.Cog):
 
     @commands.hybrid_command()
     @commands.guild_only()
+    @checks.community_server_only()
     async def rep(self, ctx, *, member: discord.Member = None):
         """Shows the reputation of a given user."""
 
@@ -145,6 +146,7 @@ class Reputation(commands.Cog):
 
     @commands.hybrid_command()
     @commands.guild_only()
+    @checks.community_server_only()
     async def toprep(self, ctx):
         """Displays the server reputation leaderboard."""
 
