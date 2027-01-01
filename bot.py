@@ -44,6 +44,7 @@ COGS = [
     "suspensions",
     "tags",
     "outline",
+    "wrapped",
 ]
 
 
