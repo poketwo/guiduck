@@ -24,14 +24,13 @@ class PageButton(
 ):
     """Flips to `page`, which is stored in the custom ID so old messages keep working after a restart."""
 
-    def __init__(self, page: int, label: str):
+    def __init__(self, page: int, label: str, **kwargs):
         self.page = page
         super().__init__(
             discord.ui.Button(
                 label=label,
-                style=discord.ButtonStyle.blurple,
                 custom_id=f"persistent:wrapped_2026:page:{page}",
-                disabled=not 1 <= page <= len(SLIDES),
+                **kwargs,
             )
         )
 
@@ -45,12 +44,13 @@ class PageButton(
 
 
 def make_page_view(page: int) -> discord.ui.View:
-    view = discord.ui.View()
-    view.add_item(PageButton(page - 1, "◀"))
-    view.add_item(
-        discord.ui.Button(label=f"{page}/{len(SLIDES)}", custom_id="persistent:wrapped_2026:count", disabled=True)
-    )
-    view.add_item(PageButton(page + 1, "▶"))
+    # discord.py drops PageButton for everyone when a view with any other kind of button times out, so all
+    # three are PageButtons and the view never expires. It also doesn't keep such views in memory.
+    view = discord.ui.View(timeout=None)
+    blurple = discord.ButtonStyle.blurple
+    view.add_item(PageButton(page - 1, "◀", style=blurple, disabled=page == 1))
+    view.add_item(PageButton(page, f"{page}/{len(SLIDES)}", disabled=True))
+    view.add_item(PageButton(page + 1, "▶", style=blurple, disabled=page == len(SLIDES)))
     return view
 
 
