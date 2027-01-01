@@ -96,8 +96,11 @@ class Forms(commands.Cog):
     async def backfill_missing(self, channel):
         cutoff = ObjectId.from_datetime(datetime.now(timezone.utc) - BACKFILL_LOOKBACK)
         cursor = self.bot.mongo.db.submission.find({"_id": {"$gte": cutoff}, "embedded_id": None}).sort("_id", 1)
+        backfilled = set()
         async for submission in cursor:
             await self.send_submission(channel, submission)
+            backfilled.add(submission["_id"])
+        return backfilled
 
     async def _watch_submissions(self, channel):
         coll = self.bot.mongo.db.submission
@@ -107,13 +110,17 @@ class Forms(commands.Cog):
             full_document="updateLookup",
             max_await_time_ms=WATCH_MAX_AWAIT_MS,
         ) as stream:
-            await self.backfill_missing(channel)
+            backfilled_ids = await self.backfill_missing(channel)
             while stream.alive:
                 change = await asyncio.wait_for(stream.try_next(), timeout=WATCH_TIMEOUT_SECONDS)
                 if change is None:
                     continue
-                if (doc := change.get("fullDocument")) is not None:
-                    await self.send_submission(channel, doc)
+                if (doc := change.get("fullDocument")) is None:
+                    continue
+                if change.get("operationType") == "insert" and doc["_id"] in backfilled_ids:
+                    backfilled_ids.discard(doc["_id"])
+                    continue
+                await self.send_submission(channel, doc)
 
     async def watch_submissions(self):
         await self.bot.wait_until_ready()
