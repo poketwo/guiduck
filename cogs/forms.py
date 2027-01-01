@@ -23,6 +23,7 @@ class SubmissionStatus(Enum):
 CHANNEL_ID = 888320631890931732
 WATCH_MAX_AWAIT_MS = 10_000
 WATCH_TIMEOUT_SECONDS = 30
+WATCH_CLOSE_TIMEOUT_SECONDS = 5
 BACKFILL_LOOKBACK = timedelta(days=7)
 RETRY_BACKOFF_SECONDS = 5
 
@@ -105,11 +106,13 @@ class Forms(commands.Cog):
     async def _watch_submissions(self, channel):
         coll = self.bot.mongo.db.submission
         pipeline = [{"$match": {"operationType": {"$in": ["insert", "replace", "update"]}}}]
-        async with coll.watch(
+        stream = coll.watch(
             pipeline,
             full_document="updateLookup",
             max_await_time_ms=WATCH_MAX_AWAIT_MS,
-        ) as stream:
+        )
+        try:
+            await asyncio.wait_for(stream.__aenter__(), timeout=WATCH_TIMEOUT_SECONDS)
             backfilled_ids = await self.backfill_missing(channel)
             while stream.alive:
                 change = await asyncio.wait_for(stream.try_next(), timeout=WATCH_TIMEOUT_SECONDS)
@@ -121,6 +124,11 @@ class Forms(commands.Cog):
                     backfilled_ids.discard(doc["_id"])
                     continue
                 await self.send_submission(channel, doc)
+        finally:
+            try:
+                await asyncio.wait_for(stream.close(), timeout=WATCH_CLOSE_TIMEOUT_SECONDS)
+            except Exception:
+                pass
 
     async def watch_submissions(self):
         await self.bot.wait_until_ready()
