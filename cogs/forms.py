@@ -1,8 +1,10 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 import sys
 import traceback
 from enum import Enum
 
+from bson import ObjectId
 import discord
 from discord.ext import commands
 from helpers.utils import format_tag, resolve_users
@@ -19,6 +21,10 @@ class SubmissionStatus(Enum):
 
 
 CHANNEL_ID = 888320631890931732
+WATCH_MAX_AWAIT_MS = 10_000
+WATCH_TIMEOUT_SECONDS = 30
+BACKFILL_LOOKBACK = timedelta(days=7)
+RETRY_BACKOFF_SECONDS = 5
 
 COLORS = {
     SubmissionStatus.UNDER_REVIEW.value: None,
@@ -81,23 +87,46 @@ class Forms(commands.Cog):
                 {"_id": submission["_id"]}, {"$set": {"embedded_id": message.id}}
             )
 
+    async def _resolve_channel(self):
+        channel = self.bot.get_channel(CHANNEL_ID)
+        if channel is None:
+            channel = await self.bot.fetch_channel(CHANNEL_ID)
+        return channel
+
+    async def backfill_missing(self, channel):
+        cutoff = ObjectId.from_datetime(datetime.now(timezone.utc) - BACKFILL_LOOKBACK)
+        cursor = self.bot.mongo.db.submission.find({"_id": {"$gte": cutoff}, "embedded_id": None}).sort("_id", 1)
+        async for submission in cursor:
+            await self.send_submission(channel, submission)
+
     async def _watch_submissions(self, channel):
         coll = self.bot.mongo.db.submission
         pipeline = [{"$match": {"operationType": {"$in": ["insert", "replace", "update"]}}}]
-        async for change in coll.watch(pipeline, full_document="updateLookup"):
-            await self.send_submission(channel, change["fullDocument"])
+        async with coll.watch(
+            pipeline,
+            full_document="updateLookup",
+            max_await_time_ms=WATCH_MAX_AWAIT_MS,
+        ) as stream:
+            await self.backfill_missing(channel)
+            while stream.alive:
+                change = await asyncio.wait_for(stream.try_next(), timeout=WATCH_TIMEOUT_SECONDS)
+                if change is None:
+                    continue
+                if (doc := change.get("fullDocument")) is not None:
+                    await self.send_submission(channel, doc)
 
     async def watch_submissions(self):
         await self.bot.wait_until_ready()
-        channel = self.bot.get_channel(CHANNEL_ID)
         while True:
             try:
+                channel = await self._resolve_channel()
                 await self._watch_submissions(channel)
             except asyncio.CancelledError:
                 return
             except Exception as error:
-                print("Ignoring exception in watch submissions")
+                print("Ignoring exception in watch submissions", file=sys.stderr)
                 traceback.print_exception(type(error), error, error.__traceback__, file=sys.stderr)
+            await asyncio.sleep(RETRY_BACKOFF_SECONDS)
 
 
 async def setup(bot):
